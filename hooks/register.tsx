@@ -31,6 +31,8 @@ const routed = atom({ plugin: 'jev-router', key: 'routed' } as const, {})
 // The model Jev suggested for the current main prompt; its turns are priced against it.
 const mainPick = atom({ plugin: 'jev-router', key: 'mainPick' } as const, null)
 const isHidden = atom({ plugin: 'jev-router', key: 'isHidden' } as const, false)
+// No TypeSafe key could be found: the band says so rather than disappearing.
+const hasNoKey = atom({ plugin: 'jev-router', key: 'hasNoKey' } as const, false)
 // The main turn in progress: the model its steps run on, and the session's own model it was weighed against.
 const mainTurn = atom({ plugin: 'jev-router', key: 'mainTurn' } as const, null)
 // The last main request: the model that answered, its context size in tokens, and when it ended. Whose cache is warm.
@@ -110,8 +112,35 @@ async function sessionModel($: EngineInterface, parent: string | undefined): Pro
   }
 }
 
+// The TypeSafe key: the apiKey option, else TYPESAFE_API_KEY, else the macOS login Keychain (service "global-env",
+// account TYPESAFE_API_KEY). The Keychain read does not depend on how or when the app was started. A key found is
+// kept for the rest of the session; a miss is tried again next time.
+async function resolveKey($: EngineInterface, cfg: Config): Promise<string> {
+  if (cfg.key !== '') return cfg.key
+  try {
+    const fromEnv = (await $.env.get('TYPESAFE_API_KEY')) ?? ''
+    if (fromEnv !== '') return fromEnv
+  } catch {}
+  try {
+    const argv = ['/usr/bin/security', 'find-generic-password', '-s', 'global-env', '-a', 'TYPESAFE_API_KEY', '-w']
+    const res = await $.process.run(argv, { timeoutMs: 5000 })
+    const found = res.exitCode === 0 ? res.stdout.trim() : ''
+    if (found !== '') cfg.key = found
+    return found
+  } catch {
+    return ''
+  }
+}
+
+// Records whether a key was found, so the band can say routing is off instead of vanishing.
+async function checkKey($: EngineInterface, cfg: Config): Promise<string> {
+  const key = await resolveKey($, cfg)
+  await update($, hasNoKey, () => key === '')
+  return key
+}
+
 async function route($: EngineInterface, cfg: Config, task: string): Promise<Pick | undefined> {
-  const key = cfg.key !== '' ? cfg.key : ((await $.env.get('TYPESAFE_API_KEY')) ?? '')
+  const key = await checkKey($, cfg)
   if (key === '' || task.trim() === '') return undefined
 
   const call = $.http
@@ -307,16 +336,34 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     $.ui.status(undefined)
+    await checkKey($, cfg)
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey || (await read($, isHidden))) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+
+    if (await read($, hasNoKey)) {
+      return (
+        <Box borderStyle="round" borderColor={PINK} paddingX={1} flexDirection="column">
+          <Box gap={1}>
+            <Text color={PINK} bold>
+              ◈ JEV
+            </Text>
+            <Text color={PINK}>no TypeSafe API key found · routing is off</Text>
+            <Button key="hide" label="Hide" onPress={() => update($, isHidden, () => true)} />
+          </Box>
+          <Text color={PINK}>Set the apiKey option, TYPESAFE_API_KEY, or the Keychain item global-env / TYPESAFE_API_KEY.</Text>
+        </Box>
+      )
+    }
+
     const d = await read($, decision)
-    if (e.props.hasSurvey || d === null || typeof d !== 'object' || (await read($, isHidden))) return next(e)
+    if (d === null || typeof d !== 'object') return next(e)
 
     const prompt = await read($, promptSaved)
     const session = await read($, sessionSaved)
-    const { Box, Button, Text } = $.ui.resolve(e)
 
     return (
       <Box borderStyle="round" borderColor={PINK} paddingX={1} flexDirection="column">

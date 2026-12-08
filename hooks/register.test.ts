@@ -300,3 +300,56 @@ test('a switched main turn adds its saving to the band', { options: KEY }, async
   expect((await ui.find({ type: 'Text', text: /switched main to haiku/ }))?.text).toContain('cheaper this turn')
   await ui.unmount()
 })
+
+const band = async ($: Parameters<Parameters<typeof test>[2]>[0], requestId: string) =>
+  $.ui.mount({ plugin: 'jev-router', surface: 'desktop', component: 'AbovePrompt', requestId, props: { hasSurvey: false } })
+
+test('with no option and no env var, the key is read from the Keychain', async ($, on) => {
+  on('env.get', () => ({ value: undefined }))
+  const argvs: string[][] = []
+  on('process.run', (_, e) => {
+    argvs.push([...e.argv])
+    return { value: { exitCode: 0, stdout: 'keychain-key\n', stderr: '' } }
+  })
+  const auth: (string | undefined)[] = []
+  on('http.fetch', (_, e) => {
+    auth.push(e.init?.headers?.authorization)
+    return jev('trivial', 0.9)
+  })
+  on('clock.sleep', () => new Promise(() => {}))
+  on('ui.status', () => ({ value: undefined }))
+  on('agent.spawn', (_, e) => ({ model: e.model ?? 'sonnet' }))
+
+  await $.agent.spawn({ prompt: 'x', description: 'y' })
+  await $.agent.spawn({ prompt: 'x', description: 'y' })
+
+  expect(auth).toEqual(['Bearer keychain-key', 'Bearer keychain-key'])
+  // Found once, then kept for the session.
+  expect(argvs).toEqual([['/usr/bin/security', 'find-generic-password', '-s', 'global-env', '-a', 'TYPESAFE_API_KEY', '-w']])
+})
+
+test('with no key anywhere the band says routing is off', async ($, on) => {
+  on('env.get', () => ({ value: undefined }))
+  on('process.run', () => ({ value: { exitCode: 44, stdout: '', stderr: 'not found' } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: null, isInteractive: false })
+
+  const ui = await band($, 'nokey')
+  expect((await ui.find({ type: 'Text', text: /no TypeSafe API key found/ }))?.text).toContain('routing is off')
+  await ui.unmount()
+})
+
+test('a key from the Keychain clears the warning', async ($, on) => {
+  on('env.get', () => ({ value: undefined }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'keychain-key\n', stderr: '' } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: null, isInteractive: false })
+
+  const ui = await band($, 'haskey')
+  expect(await ui.find({ type: 'Text', text: /no TypeSafe API key found/ })).toBeUndefined()
+  await ui.unmount()
+})

@@ -38,9 +38,17 @@ Add this line to `~/.zshrc`, replacing the placeholder with your key:
 export TYPESAFE_API_KEY="<your-typesafe-api-key>"
 ```
 
-Then start Claude from a terminal in which the variable is set (for example `open -a Claude` on macOS after quitting the app). An app launched from the Dock does not read `~/.zshrc`, so it will not see the key and the mod will do nothing.
+An app launched from the Dock does not read `~/.zshrc`, so on macOS prefer the Keychain item below.
 
 You can instead fill in the `apiKey` option in the mod's config. If both are set, the config option wins.
+
+On macOS the mod also reads the key from your login Keychain when neither is set, which works however and whenever the app was started (for example when it reopens at login before your environment is loaded). Store it once:
+
+```
+security add-generic-password -U -s global-env -a TYPESAFE_API_KEY -w
+```
+
+The order is: `apiKey` option, then `TYPESAFE_API_KEY`, then the Keychain item `global-env` / `TYPESAFE_API_KEY`. If none is found, the pink band says `no TypeSafe API key found · routing is off` instead of disappearing.
 
 ## Options
 

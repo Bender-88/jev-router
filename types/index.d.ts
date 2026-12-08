@@ -5,6 +5,7 @@ declare module 'claude-code' {
       promptSaved: number
       sessionSaved: number
       isHidden: boolean
+      hasNoKey: boolean
       mainPick: string | null
       routed: Record<string, string>
       mainTurn: { turnId: string; model: string; base: string; steps: number } | null
