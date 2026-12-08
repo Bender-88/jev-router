@@ -353,3 +353,16 @@ test('a key from the Keychain clears the warning', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /no TypeSafe API key found/ })).toBeUndefined()
   await ui.unmount()
 })
+
+test('with a key and no decision yet the band says routing is on', async ($, on) => {
+  on('env.get', () => ({ value: undefined }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'keychain-key\n', stderr: '' } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: null, isInteractive: false })
+
+  const ui = await band($, 'idle')
+  expect((await ui.find({ type: 'Text', text: /routing on/ }))?.text).toContain('ready · routing on')
+  await ui.unmount()
+})

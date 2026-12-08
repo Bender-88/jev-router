@@ -336,6 +336,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     $.ui.status(undefined)
+    // A Hide from an earlier session should not hide the band in this one.
+    await update($, isHidden, () => false)
     await checkKey($, cfg)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -360,7 +362,23 @@ export const register: Register = (on, options) => {
     }
 
     const d = await read($, decision)
-    if (d === null || typeof d !== 'object') return next(e)
+    if (d === null || typeof d !== 'object') {
+      // Before the first prompt there is no decision yet; show that routing is ready rather than nothing.
+      return (
+        <Box borderStyle="round" borderColor={PINK} paddingX={1} flexDirection="column">
+          <Box gap={1}>
+            <Text color={PINK} bold>
+              ◈ JEV
+            </Text>
+            <Text color={PINK}>typesafe.ai</Text>
+            <Text color={PINK}>●</Text>
+            <Text color={PINK}>ready · routing on</Text>
+            <Button key="hide" label="Hide" onPress={() => update($, isHidden, () => true)} />
+          </Box>
+          <Text color={PINK}>Jev picks a model for each prompt and subagent once you send one.</Text>
+        </Box>
+      )
+    }
 
     const prompt = await read($, promptSaved)
     const session = await read($, sessionSaved)
